@@ -24,3 +24,7 @@ cell is selected.
 ## Build
 CI (`.github/workflows/build-macos.yml`) builds on every push to main and publishes the `latest` release
 (`Dubplay-macOS-arm64.zip`). Locally: `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j`.
+
+**v0.2.1:** the chords start at cell 1 when you press play and move one cell every *Bars per Chord* bars
+(Hold, 1, 2, 4, 8, 16, 32, or PROG = each cell's own length), counting the bars you actually play, so loops and jumps
+don't reshuffle them. HOME restarts at cell 1. ROLL leaves the chord cells and the PITCH lane alone.

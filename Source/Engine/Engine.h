@@ -172,12 +172,14 @@ private:
     double lastEndPpq = -1e9;
 
     // chord path
-    long long homeBar = 0; bool prevHome = false, prevKeep = false; int keptCell = 0;
+    // the chords count bars from when play was pressed (HOME restarts the count)
+    long long playBars = 0, lastBarSeen = 0; bool countStarted = false, homePending = false;
+    bool prevHome = false, prevKeep = false; int keptCell = 0;
     // tape stop
     bool prevStop = false; int stopState = 0; double stopStartPpq = 0, stopLenPpq = 2;
 
     // events
-    struct Ev { int offset; long long k; int lane; };
+    struct Ev { int offset; long long k; int lane; long long playBar = 0; };
     Ev blockEv[256]; int blockEvCount = 0;
     Ev pending[64]; int pendingCount = 0;
 
@@ -211,9 +213,8 @@ private:
         blockPpq = tr.ppq;
 
         // chord path buttons (rising edges)
-        const long long bar = (long long) std::floor (tr.ppq / 4.0);
         const bool home = p[kHome] > 0.5f, keep = p[kKeep] > 0.5f;
-        if (home && ! prevHome) homeBar = bar;
+        if (home && ! prevHome) homePending = true;
         if (keep && ! prevKeep) keptCell = currentCell;
         prevHome = home; prevKeep = keep;
         // tape stop
@@ -286,6 +287,7 @@ private:
         double start = tr.ppq;
         const double end = tr.ppq + n * ppqPerSample;
         // a jump (or start) - forget swung events that belonged to the old position
+        if (! wasPlaying) countStarted = false;                                   // pressing play starts the chords at cell 1
         if (! wasPlaying || std::fabs (start - lastEndPpq) > 1.0e-3) { blockEvCount = 0; }
         wasPlaying = true; lastEndPpq = end;
 
@@ -313,6 +315,10 @@ private:
     {
         lastStep = k;
         meters.step = (int) floorMod (k, 16);
+        const long long songBar = floorDiv (k, 16);
+        if (! countStarted) { countStarted = true; playBars = 0; lastBarSeen = songBar; }
+        else if (songBar != lastBarSeen) { ++playBars; lastBarSeen = songBar; }   // every new bar played (loops and jumps keep counting)
+        if (homePending) { homePending = false; playBars = 0; lastBarSeen = songBar; }
         for (int lane = 0; lane < kNumLanes; ++lane)
         {
             if (lane == LPitch) continue;
@@ -323,7 +329,7 @@ private:
             int o = off;
             // swing (hats only): every second sixteenth is late by up to half a sixteenth (0.5 = 75% swing)
             if ((lane == LOpen || lane == LClosed) && (k & 1)) o += (int) (p[kSwing] * samplesPerPpq * 0.25);
-            Ev e { o, k, lane };
+            Ev e { o, k, lane, playBars };
             if (o >= n) { if (pendingCount < 64) { e.offset = o - n; pending[pendingCount++] = e; } }
             else addEvent (e);
         }
@@ -334,11 +340,10 @@ private:
     void addEvent (const Ev& e) { if (blockEvCount < 256) blockEv[blockEvCount++] = e; }
     void sortEvents() { std::sort (blockEv, blockEv + blockEvCount, [] (const Ev& a, const Ev& b) { return a.offset < b.offset; }); }
 
-    int chordCell (const float* p, long long k)
+    int chordCell (const float* p, long long bar)
     {
-        const long long bar = floorDiv (k, 16);
-        static const int evolveBars[6] = { 0, 4, 8, 16, 32, -1 };
-        const int ev = evolveBars[std::max (0, std::min (5, (int) p[kEvolve]))];
+        static const int evolveBars[8] = { 0, 1, 2, 4, 8, 16, 32, -1 };
+        const int ev = evolveBars[std::max (0, std::min (7, (int) p[kEvolve]))];
         int cell;
         if (p[kKeep] > 0.5f) cell = keptCell;
         else if (ev == 0) cell = 0;
@@ -347,13 +352,13 @@ private:
             // PROG: cells 1..Prog Length in turn, each for its own number of bars
             const int cnt = std::max (1, std::min (8, (int) p[kProgLen]));
             int total = 0; for (int c = 0; c < cnt; ++c) total += pattern ? pattern->cell (c).bars() : 1;
-            long long pos = floorMod (bar - homeBar, total);
+            long long pos = floorMod (bar, total);
             cell = 0;
             for (int c = 0; c < cnt; ++c) { const int b = pattern ? pattern->cell (c).bars() : 1; if (pos < b) { cell = c; break; } pos -= b; }
         }
         else
         {
-            const long long idx = floorDiv (bar - homeBar, ev);
+            const long long idx = floorDiv (bar, ev);
             cell = (int) floorMod (idx, 8);
             if (p[kDrift] > 0.0f && idx != 0)
             {
@@ -382,7 +387,7 @@ private:
                 const int mode = (int) p[kChordInput];
                 if (mode == 2) break;                                   // MIDI PLAY: you play the stabs
                 if (mode == 1 && heldCount > 0) { triggerChord (heldChord()); break; }   // MIDI HOLD: stab the held notes
-                const int cell = chordCell (p, e.k);
+                const int cell = chordCell (p, e.playBar);
                 int shift = 0;
                 if (p[kMutePitch] < 0.5f && pattern)
                 {

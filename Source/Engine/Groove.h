@@ -98,6 +98,7 @@ public:
     {
         for (int l = 0; l < kNumLanes; ++l)
         {
+            if (l == LPitch) continue;
             s.params[(size_t) (kLenKick + l)] = (l == LKick) ? 16.0f : (r.chance (0.7f) ? 16.0f : (float) r.range (3, 15));
             s.params[(size_t) (kDirKick + l)] = (l == LKick || r.chance (0.75f)) ? 0.0f : (float) r.range (1, 2);
         }
@@ -138,12 +139,13 @@ public:
         }
     }
 
-    // ROLL: every lane and every sound section (mix, master, tape and the key stay)
+    // ROLL: every lane but PITCH, every sound section but the chords (mix, master, tape and the key stay)
     void rollAll (Snapshot& s)
     {
-        for (int l = 0; l < kNumLanes; ++l) rollLane (s, l);
+        // the chords and the PITCH lane stay: they only change when you change them (or use their own dice)
+        for (int l = 0; l < kNumLanes; ++l) if (l != LPitch) rollLane (s, l);
         rollLaneSettings (s);
-        for (int sec = KickSub; sec <= ChordPathSec; ++sec) rollSection (s, (Section) sec);
+        for (int sec = KickSub; sec < ChordPathSec; ++sec) rollSection (s, (Section) sec);
     }
 
 private:

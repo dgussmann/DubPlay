@@ -115,7 +115,7 @@ inline const std::array<ParamDef, kNumParams>& paramDefs()
         { "wobRate",  "Wobble Rate", "Dub", PType::Float, 0.1f, 6, 0.5f, 1.0f, "Hz", nullptr },
 
         { "chordMode","Chord Mode",  "Chord Path", PType::Choice, 0, 1, 0, 0, "", "DIATONIC|PARALLEL MINOR" },
-        { "evolve",   "Evolve",      "Chord Path", PType::Choice, 0, 5, 2, 0, "", "Off|4|8|16|32|PROG" },
+        { "evolve",   "Bars per Chord","Chord Path", PType::Choice, 0, 7, 3, 0, "", "Hold|1|2|4|8|16|32|PROG" },
         { "drift",    "Drift",       "Chord Path", PType::Float, 0, 1, 0.0f, 0, "", nullptr },
         { "home",     "Home",        "Chord Path", PType::Bool, 0, 1, 0, 0, "", nullptr },
         { "keep",     "Keep",        "Chord Path", PType::Bool, 0, 1, 0, 0, "", nullptr },

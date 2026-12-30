@@ -87,7 +87,7 @@ public:
         g.setColour (juce::Colours::lightgrey); g.setFont (12.0f);
         g.drawText ("CHORDS", 4, 0, 62, getHeight(), juce::Justification::centredLeft);
         const int cur = proc.engine.meters.cell.load();
-        const bool prog = (int) proc.param (kEvolve) == 5;
+        const bool prog = (int) proc.param (kEvolve) == 7;
         const int progLen = (int) proc.param (kProgLen);
         const int root = (int) proc.param (kRoot), mode = (int) proc.param (kChordMode);
         for (int i = 0; i < 8; ++i)
@@ -152,10 +152,10 @@ public:
         rec.setTooltip ("Step record: play a chord on your MIDI keyboard and release it - it goes into the selected cell, then the next cell is selected");
         for (auto* l : { &inLabel, &evLabel, &lenLabel }) { l->setColour (juce::Label::textColourId, juce::Colours::lightgrey); addAndMakeVisible (*l); }
         inLabel.setText ("Input", juce::dontSendNotification);
-        evLabel.setText ("Evolve", juce::dontSendNotification);
+        evLabel.setText ("Bars/chord", juce::dontSendNotification);
         lenLabel.setText ("Prog len", juce::dontSendNotification);
         input.addItemList ({ "PATH", "MIDI HOLD", "MIDI PLAY" }, 1); addAndMakeVisible (input);
-        evolve.addItemList ({ "Off", "4", "8", "16", "32", "PROG" }, 1); addAndMakeVisible (evolve);
+        evolve.addItemList ({ "Hold", "1", "2", "4", "8", "16", "32", "PROG" }, 1); addAndMakeVisible (evolve);
         inputAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "chordInput", input);
         evolveAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "evolve", evolve);
         progLen.setSliderStyle (juce::Slider::IncDecButtons); progLen.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 30, 22);
@@ -217,7 +217,7 @@ public:
         r.removeFromTop (4);
         auto row2 = r.removeFromTop (26);
         inLabel.setBounds (row2.removeFromLeft (40)); input.setBounds (row2.removeFromLeft (110)); row2.removeFromLeft (10);
-        evLabel.setBounds (row2.removeFromLeft (50)); evolve.setBounds (row2.removeFromLeft (80)); row2.removeFromLeft (10);
+        evLabel.setBounds (row2.removeFromLeft (70)); evolve.setBounds (row2.removeFromLeft (80)); row2.removeFromLeft (10);
         lenLabel.setBounds (row2.removeFromLeft (60)); progLen.setBounds (row2.removeFromLeft (90)); row2.removeFromLeft (10);
         held.setBounds (row2);
     }
@@ -271,7 +271,7 @@ private:
         for (int d = 0; d < 7; ++d) { const int dd = std::abs (((c.customOffset - scaleSemis (d)) % 12 + 12) % 12); const int m = std::min (dd, 12 - dd); if (m < bestD) { bestD = m; best = d; } }
         c.degree = best;
         proc.pattern.setCell (proc.selectedCell, c);
-        const bool prog = (int) proc.param (kEvolve) == 5;
+        const bool prog = (int) proc.param (kEvolve) == 7;
         const int count = prog ? (int) proc.param (kProgLen) : 8;
         proc.selectedCell = (proc.selectedCell + 1) % juce::jmax (1, count);
         refresh();

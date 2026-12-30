@@ -127,7 +127,7 @@ int main()
 
     // 6. chord path: evolve every 4 bars walks the cells; keep freezes; home restarts
     {
-        Rig rig; rig.p[kEvolve] = 1; rig.p[kDrift] = 0;
+        Rig rig; rig.p[kEvolve] = 3; rig.p[kDrift] = 0;
         rig.pat.steps[LChord] = stepsFromString ("x...............");
         const double spb = 48000.0 * 60 / 120 * 4;
         std::vector<int> cells;
@@ -139,9 +139,29 @@ int main()
         CHECK (rig.e->currentCell == 0, "home -> %d", rig.e->currentCell);
     }
 
+    // 6b. pressing play mid-song starts at cell 1; a loop keeps counting bars instead of jumping back
+    {
+        Rig rig; rig.p[kEvolve] = 3; rig.p[kDrift] = 0;     // 4 bars per chord
+        rig.pat.steps[LChord] = stepsFromString ("x...............");
+        const double spb = 48000.0 * 60 / 120 * 4;
+        rig.render (83 * 4.0, 120.0, (long long) spb);
+        CHECK (rig.e->currentCell == 0, "play at bar 84 -> cell %d (want 1st)", rig.e->currentCell + 1);
+        rig.render (84 * 4.0, 120.0, (long long) (spb * 3));
+        rig.render (87 * 4.0, 120.0, (long long) spb);
+        CHECK (rig.e->currentCell == 1, "after 4 bars -> cell %d (want 2nd)", rig.e->currentCell + 1);
+        // 2-bar loop (bars 21-22) for 12 bars: cells go 1,1,1,1,2,2,2,2,3,3,3,3
+        Rig lp; lp.p[kEvolve] = 3; lp.p[kDrift] = 0; lp.pat.steps[LChord] = stepsFromString ("x...............");
+        lp.render (80.0, 120.0, (long long) (spb * 11.9), true, 80.0, 88.0);
+        CHECK (lp.e->currentCell == 2, "looped 12 bars -> cell %d (want 3rd)", lp.e->currentCell + 1);
+        // stop and play again: back to cell 1
+        lp.render (0.0, 120.0, 4800, false);
+        lp.render (80.0, 120.0, (long long) spb, true);
+        CHECK (lp.e->currentCell == 0, "replay -> cell %d (want 1st)", lp.e->currentCell + 1);
+    }
+
     // 7. drift is deterministic
     {
-        auto run = [] { Rig rig; rig.p[kEvolve] = 1; rig.p[kDrift] = 0.8f; std::vector<int> c;
+        auto run = [] { Rig rig; rig.p[kEvolve] = 3; rig.p[kDrift] = 0.8f; std::vector<int> c;
             const double spb = 48000.0 * 60 / 120 * 4;
             for (int bar = 0; bar < 64; bar += 4) { rig.render (bar * 4.0, 120.0, (long long) spb); c.push_back (rig.e->currentCell); } return c; };
         CHECK (run() == run(), "drift not deterministic");
@@ -212,6 +232,8 @@ int main()
         for (int i = 0; i < kNumParams; ++i) { const auto& def = paramDefs()[(size_t) i]; if (t.params[(size_t) i] < def.min - 1e-4f || t.params[(size_t) i] > def.max + 1e-4f) { inRange = false; std::printf ("  out of range: %s %f\n", def.id, t.params[(size_t) i]); } }
         CHECK (inRange, "dice out of range");
         CHECK ((t.pattern.steps[LKick] & 0x1111) == 0x1111, "kick lost four-on-the-floor");
+        { Snapshot u = s; u.pattern.pitch[3] = 2; Snapshot v = u; Dice (77).rollAll (v);
+          CHECK (v.pattern.cells == u.pattern.cells && v.pattern.pitch == u.pattern.pitch && v.params[kLenPitch] == u.params[kLenPitch], "ROLL changed chords or PITCH"); }
         Snapshot back = h.pop();
         CHECK (back.params[kRoot] == 7 && back.pattern.steps[LKick] == s.pattern.steps[LKick], "history");
         for (int i = 0; i < 40; ++i) h.push (s);
@@ -266,7 +288,7 @@ int main()
 
     // 17. PROG: cells 1..Prog Length, each for its own bars
     {
-        Rig rig; rig.p[kEvolve] = 5; rig.p[kProgLen] = 3;
+        Rig rig; rig.p[kEvolve] = 7; rig.p[kProgLen] = 3;
         CellSpec c0 = cellDeg (0), c1 = cellDeg (5), c2 = cellDeg (3);
         c0.barsCode = 0; c1.barsCode = 1; c2.barsCode = 2;   // 1, 2, 4 bars
         rig.pat.setCell (0, c0); rig.pat.setCell (1, c1); rig.pat.setCell (2, c2);
