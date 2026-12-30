@@ -101,8 +101,17 @@ void DubplayProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 void DubplayProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
-    midi.clear();
     const int n = buffer.getNumSamples();
+    int numMidi = 0;
+    for (const auto meta : midi)
+    {
+        if (numMidi >= (int) midiEv.size()) break;
+        const auto m = meta.getMessage();
+        if (m.getRawDataSize() < 2 || n <= 0) continue;
+        const auto* d = m.getRawData();
+        midiEv[(size_t) numMidi++] = { juce::jlimit (0, n - 1, meta.samplePosition), d[0], d[1], m.getRawDataSize() > 2 ? d[2] : (uint8_t) 0 };
+    }
+    midi.clear();
     for (int i = 0; i < kNumParams; ++i) values[(size_t) i] = raw[(size_t) i]->load (std::memory_order_relaxed);
 
     TransportInfo tr;
@@ -119,7 +128,7 @@ void DubplayProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (scratch.getNumSamples() < n) scratch.setSize (2, n, false, false, true);
     float* l = scratch.getWritePointer (0);
     float* r = scratch.getWritePointer (1);
-    engine.process (values.data(), tr, l, r, n);
+    engine.process (values.data(), tr, l, r, n, midiEv.data(), numMidi);
 
     if (buffer.getNumChannels() >= 2) { buffer.copyFrom (0, 0, l, n); buffer.copyFrom (1, 0, r, n); }
     else if (buffer.getNumChannels() == 1) { buffer.copyFrom (0, 0, l, n); buffer.addFrom (0, 0, r, n); buffer.applyGain (0.5f); }
@@ -172,11 +181,11 @@ void DubplayProcessor::getStateInformation (juce::MemoryBlock& destData)
     juce::String steps, pitch, cells;
     for (int l = 0; l < kNumLanes; ++l) steps << (int) d.steps[(size_t) l] << " ";
     for (int i = 0; i < 16; ++i) pitch << (int) d.pitch[(size_t) i] << " ";
-    for (int i = 0; i < 8; ++i) cells << (int) d.cells[(size_t) i] << " ";
+    for (int i = 0; i < 8; ++i) cells << juce::String::toHexString ((juce::int64) d.cells[(size_t) i].pack()) << " ";
     pat.setProperty ("steps", steps.trim(), nullptr);
     pat.setProperty ("pitch", pitch.trim(), nullptr);
     pat.setProperty ("cells", cells.trim(), nullptr);
-    pat.setProperty ("version", 1, nullptr);
+    pat.setProperty ("version", 2, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -194,7 +203,10 @@ void DubplayProcessor::setStateInformation (const void* data, int sizeInBytes)
         auto cells = juce::StringArray::fromTokens (pat["cells"].toString(), " ", "");
         for (int l = 0; l < kNumLanes && l < steps.size(); ++l) d.steps[(size_t) l] = (uint16_t) steps[l].getIntValue();
         for (int i = 0; i < 16 && i < pitch.size(); ++i) d.pitch[(size_t) i] = (int8_t) juce::jlimit (-7, 7, pitch[i].getIntValue());
-        for (int i = 0; i < 8 && i < cells.size(); ++i) d.cells[(size_t) i] = (int8_t) juce::jlimit (0, 6, cells[i].getIntValue());
+        const int version = (int) pat.getProperty ("version", 1);
+        for (int i = 0; i < 8 && i < cells.size(); ++i)
+            d.cells[(size_t) i] = version >= 2 ? CellSpec::unpack ((uint64_t) cells[i].getHexValue64())
+                                               : cellDeg (juce::jlimit (0, 6, cells[i].getIntValue()));
         pattern.load (d);
         state.removeChild (pat, nullptr);
     }

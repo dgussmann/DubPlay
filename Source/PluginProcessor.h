@@ -39,6 +39,9 @@ public:
     void back();
     void pushHistory() { history.push (snapshot()); }
     size_t historySize() const { return history.size(); }
+    float param (int i) const { return raw[(size_t) i]->load(); }
+    int selectedCell = 0;       // UI state: the chord cell being edited
+    bool stepRecord = false;    // UI state: REC armed
 
     juce::AudioProcessorValueTreeState apvts;
     dp::PatternState pattern;
@@ -52,6 +55,7 @@ private:
     dp::History history;
     juce::Random random;
     juce::AudioBuffer<float> scratch;
+    std::array<dp::MidiEv, 1024> midiEv {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DubplayProcessor)
 };

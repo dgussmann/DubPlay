@@ -36,7 +36,7 @@ enum P : int
     // DUB
     kEchoHats, kEchoHiss, kRoomHats, kRoomHiss, kWobRate,
     // CHORD PATH
-    kChordMode, kEvolve, kDrift, kHome, kKeep,
+    kChordMode, kEvolve, kDrift, kHome, kKeep, kProgLen, kChordInput,
     // MASTER
     kGlueThr, kRatio, kAttack, kRelease, kMakeup, kTilt, kSaturate, kWidth, kLimit,
     // TAPE
@@ -115,10 +115,12 @@ inline const std::array<ParamDef, kNumParams>& paramDefs()
         { "wobRate",  "Wobble Rate", "Dub", PType::Float, 0.1f, 6, 0.5f, 1.0f, "Hz", nullptr },
 
         { "chordMode","Chord Mode",  "Chord Path", PType::Choice, 0, 1, 0, 0, "", "DIATONIC|PARALLEL MINOR" },
-        { "evolve",   "Evolve",      "Chord Path", PType::Choice, 0, 4, 2, 0, "", "Off|4|8|16|32" },
+        { "evolve",   "Evolve",      "Chord Path", PType::Choice, 0, 5, 2, 0, "", "Off|4|8|16|32|PROG" },
         { "drift",    "Drift",       "Chord Path", PType::Float, 0, 1, 0.0f, 0, "", nullptr },
         { "home",     "Home",        "Chord Path", PType::Bool, 0, 1, 0, 0, "", nullptr },
         { "keep",     "Keep",        "Chord Path", PType::Bool, 0, 1, 0, 0, "", nullptr },
+        { "progLen",  "Prog Length", "Chord Path", PType::Int, 1, 8, 4, 0, "", nullptr },
+        { "chordInput","Chord Input","Chord Path", PType::Choice, 0, 2, 0, 0, "", "PATH|MIDI HOLD|MIDI PLAY" },
 
         { "glueThr",  "Glue Thr",    "Master", PType::Float, -40, 0, -12, 0, "dB", nullptr },
         { "ratio",    "Ratio",       "Master", PType::Float, 1, 10, 2, 3, ":1", nullptr },

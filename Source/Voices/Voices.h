@@ -96,25 +96,32 @@ struct Sub
     }
 };
 
-// four-note stab: 2 detuned saws per note, resonant low-pass with LFO and a little envelope
+// chord stab: up to 6 notes x 2 detuned saws, resonant low-pass with LFO and a little envelope
 struct Chord
 {
     float sr = 48000;
-    std::array<BlepSaw, 8> osc;
-    std::array<float, 4> notes { 53, 56, 60, 63 };
-    float amp = 0, atkPhase = 1, decMul = 0.999f, env = 0;
+    std::array<BlepSaw, 12> osc;
+    std::array<float, 6> notes { 53, 56, 60, 63, 0, 0 };
+    int count = 4;
+    float amp = 0, atkPhase = 1, decMul = 0.999f, env = 0, norm = 1.0f;
     Svf fl, fr; int coefCount = 0;
     float detune = 12;
 
     void prepare (float s) { sr = s; Rng r (0xc0ffeeu); for (auto& o : osc) o.phase = r.uni(); retune(); }
-    void setNotes (const std::array<int, 4>& n) { for (int i = 0; i < 4; ++i) notes[(size_t) i] = (float) n[(size_t) i]; retune(); }
+    void setNotes (const int* n, int c)
+    {
+        count = std::max (1, std::min (6, c));
+        for (int i = 0; i < count; ++i) notes[(size_t) i] = (float) n[i];
+        norm = std::sqrt (4.0f / (float) count);
+        retune();
+    }
     void setDetune (float cents) { if (cents != detune) { detune = cents; retune(); } }
     void retune()
     {
-        for (int i = 0; i < 4; ++i)
+        const float d = std::pow (2.0f, detune / 1200.0f);
+        for (int i = 0; i < count; ++i)
         {
             const float f = mtof (notes[(size_t) i]);
-            const float d = std::pow (2.0f, detune / 1200.0f);
             osc[(size_t) (2 * i)].setHz (f * d, sr);
             osc[(size_t) (2 * i + 1)].setHz (f / d, sr);
         }
@@ -129,15 +136,15 @@ struct Chord
         env *= decMul;
         if (amp < 1.0e-5f) { outL = outR = 0; fl.lp (0); fr.lp (0); return; }
         float l = 0, r = 0;
-        for (int i = 0; i < 4; ++i) { l += osc[(size_t) (2 * i)].process(); r += osc[(size_t) (2 * i + 1)].process(); }
+        for (int i = 0; i < count; ++i) { l += osc[(size_t) (2 * i)].process(); r += osc[(size_t) (2 * i + 1)].process(); }
         if (--coefCount <= 0)
         {
             coefCount = 16;
             const float hz = clampf (cutoffHz * std::pow (2.0f, 1.2f * env), 30.0f, 18000.0f);
             fl.set (hz, res, sr); fr.set (hz, res, sr);
         }
-        outL = fl.lp (l * 0.4f) * amp;
-        outR = fr.lp (r * 0.4f) * amp;
+        outL = fl.lp (l * 0.4f * norm) * amp;
+        outR = fr.lp (r * 0.4f * norm) * amp;
     }
 };
 

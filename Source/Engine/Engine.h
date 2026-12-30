@@ -19,8 +19,14 @@ struct TransportInfo
     double loopStart = 0, loopEnd = 0;
 };
 
+struct MidiEv { int offset; uint8_t status, data1, data2; };
+
 struct Meters
 {
+    // chord input: last chord played on MIDI (bit per note), bumped counter for the UI's step record
+    std::atomic<uint64_t> capLo { 0 }, capHi { 0 }; std::atomic<int> capCount { 0 };
+    std::atomic<uint64_t> heldLo { 0 }, heldHi { 0 };
+    std::atomic<int> sounding[6] {}; std::atomic<int> soundingCount { 0 };
     std::atomic<float> glueGr { 0 }, limGr { 0 }, peakL { -120 }, peakR { -120 }, lufsS { -70 };
     std::atomic<int> step { -1 }, cell { 0 };
     std::array<std::atomic<int>, kNumLanes> lanePos;
@@ -33,6 +39,7 @@ class Engine
 public:
     PatternState* pattern = nullptr;
     Meters meters;
+    std::atomic<int> audition { -1 };   // UI: play this cell now
 
     void prepare (double sampleRate, int /*maxBlock*/)
     {
@@ -47,19 +54,28 @@ public:
         bandCoef = tcCoef (0.3f, sr);
         pendingCount = 0; lastEndPpq = -1e9;
         for (auto& p : lvl) p.init (0, 0.02f, sr);
+        playGate.init (0, 0.05f, sr);
+        held.fill (false); heldCount = 0; phraseLo = phraseHi = 0; playPending = 0;
     }
 
     // p = plain parameter values (dB, Hz, index...) as listed in Params.h
-    void process (const float* p, const TransportInfo& tr, float* outL, float* outR, int n)
+    void process (const float* p, const TransportInfo& tr, float* outL, float* outR, int n, const MidiEv* midi = nullptr, int numMidi = 0)
     {
         updateBlockParams (p, tr);
         scheduleSteps (p, tr, n);
+        playGate.target = tr.playing ? 1.0f : 0.0f;
+        const int aud = audition.exchange (-1);
+        if (aud >= 0 && aud < 8 && pattern) { const auto c = chordFromSpec ((int) p[kRoot], pattern->cell (aud), (int) p[kChordMode], 0); triggerChord (c); }
+        int mi = 0;
 
         int evi = 0;
         float pkL = 0, pkR = 0;
         for (int i = 0; i < n; ++i)
         {
+            while (mi < numMidi && midi[mi].offset <= i) handleMidi (p, midi[mi++]);
+            if (playPending > 0 && --playPending == 0) { const auto c = heldChord(); if (c.count) triggerChord (c); }
             while (evi < blockEvCount && blockEv[evi].offset == i) fire (p, blockEv[evi++]);
+            const float gate = playGate.next();
 
             // ---- voices ----
             const float kd = kickDuck.process(), hd = hatDuck.process(), rd = rumbleDuck.process(), pd = pumpDuck.process();
@@ -82,7 +98,7 @@ public:
                 const int motion = (int) p[kHissMotion];
                 if (motion == 1) mg = 0.55f + 0.45f * std::sin (kTwoPi * (float) breathPhase (tr, i));
                 else if (motion == 2) mg = 1.0f - 0.85f * pd;
-                hiss.process (hissColour, motion == 3, dbToGain (p[kHissLvl]) * 4.0f * mg, sl, srr);
+                hiss.process (hissColour, motion == 3, dbToGain (p[kHissLvl]) * 4.0f * mg * gate, sl, srr);
             }
 
             // ---- sends -> echo / room ----
@@ -112,7 +128,7 @@ public:
             tilt.process (L, R);
             sat.process (p[kSaturate], L, R);
             width.process (p[kWidth], L, R);
-            if (p[kTapeOn] > 0.5f) tape.process (L, R, p[kTapeDrive], p[kKickLean], le, p[kTapeOut], p[kWow], p[kFlutter], p[kGrain]);
+            if (p[kTapeOn] > 0.5f) tape.process (L, R, p[kTapeDrive], p[kKickLean], le, p[kTapeOut], p[kWow], p[kFlutter], p[kGrain] * gate);
             tapeStopTick (tr, i);
             tape.varispeed (L, R);
             L *= mg; R *= mg;
@@ -146,6 +162,8 @@ private:
     Ducker kickDuck, hatDuck, rumbleDuck, pumpDuck, leanEnv;
     TanhAdaa sendSatL, sendSatR;
     std::array<Smooth, 7> lvl;
+    Smooth playGate;   // hiss and tape grain fade out when the transport stops
+    std::array<bool, 128> held {}; int heldCount = 0; uint64_t phraseLo = 0, phraseHi = 0; int playPending = 0;
     float echoSamples = 10000;
     int hissColour = 1;
     double samplesPerPpq = 24000;
@@ -319,11 +337,20 @@ private:
     int chordCell (const float* p, long long k)
     {
         const long long bar = floorDiv (k, 16);
-        static const int evolveBars[5] = { 0, 4, 8, 16, 32 };
-        const int ev = evolveBars[(int) p[kEvolve]];
+        static const int evolveBars[6] = { 0, 4, 8, 16, 32, -1 };
+        const int ev = evolveBars[std::max (0, std::min (5, (int) p[kEvolve]))];
         int cell;
         if (p[kKeep] > 0.5f) cell = keptCell;
         else if (ev == 0) cell = 0;
+        else if (ev < 0)
+        {
+            // PROG: cells 1..Prog Length in turn, each for its own number of bars
+            const int cnt = std::max (1, std::min (8, (int) p[kProgLen]));
+            int total = 0; for (int c = 0; c < cnt; ++c) total += pattern ? pattern->cell (c).bars() : 1;
+            long long pos = floorMod (bar - homeBar, total);
+            cell = 0;
+            for (int c = 0; c < cnt; ++c) { const int b = pattern ? pattern->cell (c).bars() : 1; if (pos < b) { cell = c; break; } pos -= b; }
+        }
         else
         {
             const long long idx = floorDiv (bar - homeBar, ev);
@@ -352,21 +379,73 @@ private:
                 break;
             case LChord:
             {
+                const int mode = (int) p[kChordInput];
+                if (mode == 2) break;                                   // MIDI PLAY: you play the stabs
+                if (mode == 1 && heldCount > 0) { triggerChord (heldChord()); break; }   // MIDI HOLD: stab the held notes
                 const int cell = chordCell (p, e.k);
-                int deg = pattern ? pattern->cells[(size_t) cell].load() : 0;
+                int shift = 0;
                 if (p[kMutePitch] < 0.5f && pattern)
                 {
                     const long long pk = ((int) p[kPitchRate] == 0) ? floorDiv (e.k, 16) : e.k;
-                    deg += pattern->pitch[(size_t) lanePosition (pk, (int) p[kLenPitch], (int) p[kDirPitch])].load();
+                    shift = pattern->pitch[(size_t) lanePosition (pk, (int) p[kLenPitch], (int) p[kDirPitch])].load();
                 }
-                chord.setNotes (chordNotes ((int) p[kRoot], deg, (int) p[kChordMode]));
-                chord.trigger();
+                const CellSpec spec = pattern ? pattern->cell (cell) : CellSpec();
+                triggerChord (chordFromSpec ((int) p[kRoot], spec, (int) p[kChordMode], shift));
                 break;
             }
             case LOpen: hats.open(); break;
             case LClosed: hats.closed(); break;
             default: break;
         }
+    }
+
+    void triggerChord (const ChordNotes& c)
+    {
+        if (c.count == 0) return;
+        chord.setNotes (c.n.data(), c.count);
+        chord.trigger();
+        for (int i = 0; i < 6; ++i) meters.sounding[i] = i < c.count ? c.n[(size_t) i] : 0;
+        meters.soundingCount = c.count;
+    }
+
+    ChordNotes heldChord() const
+    {
+        ChordNotes c;
+        for (int k = 0; k < 128 && c.count < 6; ++k) if (held[(size_t) k]) c.n[(size_t) c.count++] = k;
+        return c;
+    }
+
+    void handleMidi (const float* p, const MidiEv& m)
+    {
+        const int type = m.status & 0xf0;
+        const int note = m.data1 & 0x7f;
+        const bool on = type == 0x90 && m.data2 > 0;
+        const bool off = type == 0x80 || (type == 0x90 && m.data2 == 0);
+        if (type == 0xb0 && (m.data1 == 123 || m.data1 == 120)) { held.fill (false); heldCount = 0; publishHeld(); return; }
+        if (on)
+        {
+            if (! held[(size_t) note]) { held[(size_t) note] = true; ++heldCount; }
+            if (note < 64) phraseLo |= (1ull << note); else phraseHi |= (1ull << (note - 64));
+            if ((int) p[kChordInput] == 2 && playPending == 0) playPending = std::max (1, (int) (0.008f * sr));   // gather the chord's notes for 8 ms
+        }
+        else if (off)
+        {
+            if (held[(size_t) note]) { held[(size_t) note] = false; --heldCount; }
+            if (heldCount == 0 && (phraseLo | phraseHi))
+            {
+                // the whole chord was released: hand it to the UI (step record)
+                meters.capLo = phraseLo; meters.capHi = phraseHi; meters.capCount = meters.capCount.load() + 1;
+                phraseLo = phraseHi = 0;
+            }
+        }
+        publishHeld();
+    }
+
+    void publishHeld()
+    {
+        uint64_t lo = 0, hi = 0;
+        for (int k = 0; k < 128; ++k) if (held[(size_t) k]) { if (k < 64) lo |= 1ull << k; else hi |= 1ull << (k - 64); }
+        meters.heldLo = lo; meters.heldHi = hi;
     }
 
     void bandMeter (float x)

@@ -8,6 +8,13 @@ synthesised kick + rumble, sub, chord stab with filter and LFO, hats, hiss; chor
 Evolve, Drift, Home, Keep); echo, room and dub desk; master chain (25 Hz / 17 kHz bus filters, glue, tilt, saturate, width,
 tape with stop, 1.5 ms lookahead limiter). The interface is a plain test UI for now.
 
+**v0.2:** hiss and tape grain fade out when the transport stops. Chords: each of the 8 cells has a degree, a chord type
+(Auto, min, m7, m9, m11, maj, maj7, maj9, 7, sus2, sus4, dim, m7b5, or Custom = a chord you played), inversion, octave and a
+length in bars; Evolve = PROG plays cells 1..Prog Length, each for its own bars. Chord Input: PATH (the cells), MIDI HOLD
+(the sequencer stabs whatever you hold on a MIDI keyboard or in a MIDI clip), MIDI PLAY (each chord you play is a stab,
+also with the transport stopped). REC step-records: play a chord, release it, it goes into the selected cell and the next
+cell is selected.
+
 ## Layout
 - `Source/Engine` - parameters, pattern, transport-locked sequencer and the engine; grooves, dice, history
 - `Source/Voices`, `Source/Fx`, `Source/Master`, `Source/Dsp` - the DSP (plain C++, no JUCE)

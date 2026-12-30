@@ -24,7 +24,7 @@ inline Snapshot groove2()
     d.steps[LOpen]   = stepsFromString ("..x...x...x...x.");
     d.steps[LClosed] = stepsFromString ("x.xxx.xxx.xxx.xx");
     d.pitch = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-    d.cells = { 0, 0, 5, 5, 3, 3, 6, 4 };
+    d.cells = { cellDeg (0), cellDeg (0), cellDeg (5), cellDeg (5), cellDeg (3), cellDeg (3), cellDeg (6), cellDeg (4) };
     return s;
 }
 
@@ -37,7 +37,7 @@ inline Snapshot groove1()
     d.steps[LChord]  = stepsFromString ("..x.....x.x.....");
     d.steps[LOpen]   = stepsFromString ("..x...x...x...x.");
     d.steps[LClosed] = stepsFromString ("x.x.x.x.x.x.x.x.");
-    d.cells = { 0, 0, 0, 0, 0, 0, 0, 0 };
+    d.cells = {};
     s.params[kCutoff] = 650; s.params[kRes] = 0.45f; s.params[kEvolve] = 0; s.params[kFeedback] = 0.62f;
     s.params[kRumbleOn] = 0; s.params[kHissMotion] = 0;
     return s;
@@ -132,8 +132,8 @@ public:
                 p[kHissLvl] = uniform (-56, -40); p[kHissColour] = (float) r.range (0, 2); p[kHissMotion] = (float) r.range (0, 3);
                 break;
             case ChordPathSec:
-                for (auto& c : s.pattern.cells) { static const int degs[6] = { 0, 0, 2, 3, 5, 6 }; c = (int8_t) degs[r.range (0, 5)]; }
-                s.pattern.cells[0] = 0;
+                for (auto& c : s.pattern.cells) { static const int degs[6] = { 0, 0, 2, 3, 5, 6 }; c.degree = degs[r.range (0, 5)]; }
+                s.pattern.cells[0].degree = 0;
                 break;
         }
     }

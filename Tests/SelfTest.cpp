@@ -226,6 +226,93 @@ int main()
         if (d.centre != 0) CHECK (d.centre > d.min && d.centre < d.max, "centre: %s", d.id);
     }
 
+    // 15. hiss and tape grain fade out when the transport stops
+    {
+        Rig rig; for (auto& st : rig.pat.steps) st = 0;
+        rig.p[kHissLvl] = -30; rig.p[kGrain] = 1; rig.p[kRoomDec] = 0.3f; rig.p[kFeedback] = 0;
+        rig.render (0.0, 120.0, 48000);
+        const float playing = rms (rig.L, 24000, 48000);
+        rig.render (2.0, 120.0, 48000 * 2, false);
+        const size_t n = rig.L.size();
+        CHECK (playing > 1e-3f, "hiss silent while playing (%g)", playing);
+        CHECK (peak (rig.L, n - 24000, n) < 1e-5f, "hiss still there when stopped (%g)", peak (rig.L, n - 24000, n));
+        rig.render (2.0, 120.0, 48000, true);
+        CHECK (rms (rig.L, rig.L.size() - 12000, rig.L.size()) > 1e-3f, "hiss doesn't come back on play");
+    }
+
+    // 16. chord cells: types, inversions, octaves, custom notes, names, packing
+    {
+        CellSpec c; c.degree = 0; c.type = CMin9;
+        auto n = chordFromSpec (5, c, 0, 0);
+        CHECK (n.count == 5 && n.n[0] % 12 == 5 && (n.n[1] - n.n[0]) == 3 && (n.n[4] - n.n[0]) == 14, "Fm9 %d notes", n.count);
+        CHECK (chordName (n) == "Fm9", "name '%s'", chordName (n).c_str());
+        c.type = CMaj7; c.degree = 2;   // Ab maj7 in F minor
+        n = chordFromSpec (5, c, 0, 0);
+        CHECK (chordName (n) == "G#maj7", "name '%s'", chordName (n).c_str());
+        c.inversion = 1; auto inv = chordFromSpec (5, c, 0, 0);
+        CHECK (inv.n[0] == n.n[1] && inv.n[3] == n.n[0] + 12, "inversion");
+        c.inversion = 0; c.octave = 1; auto up = chordFromSpec (5, c, 0, 0);
+        CHECK (up.n[0] == n.n[0] + 12, "octave");
+        CellSpec cu; cu.type = CCustom; cu.customOffset = -3; cu.customMask = (1u << 0) | (1u << 7) | (1u << 10) | (1u << 15);
+        auto cn = chordFromSpec (5, cu, 0, 0);
+        CHECK (cn.count == 4 && cn.n[0] == 48 + 5 - 3 && cn.n[3] == 48 + 5 - 3 + 15, "custom");
+        auto t = chordFromSpec (7, cu, 0, 0);   // key moved up 2: the custom chord follows
+        CHECK (t.n[0] == cn.n[0] + 2, "custom follows the key");
+        CellSpec z; z.degree = 6; z.type = CDom7; z.inversion = 2; z.octave = -1; z.barsCode = 3; z.customOffset = -20; z.customMask = 0x80000001u;
+        CHECK (CellSpec::unpack (z.pack()) == z, "pack/unpack");
+        auto a = chordFromSpec (5, cellDeg (0), 0, 0);
+        CHECK (chordName (a) == "Fm7", "auto name '%s'", chordName (a).c_str());
+    }
+
+    // 17. PROG: cells 1..Prog Length, each for its own bars
+    {
+        Rig rig; rig.p[kEvolve] = 5; rig.p[kProgLen] = 3;
+        CellSpec c0 = cellDeg (0), c1 = cellDeg (5), c2 = cellDeg (3);
+        c0.barsCode = 0; c1.barsCode = 1; c2.barsCode = 2;   // 1, 2, 4 bars
+        rig.pat.setCell (0, c0); rig.pat.setCell (1, c1); rig.pat.setCell (2, c2);
+        rig.pat.steps[LChord] = stepsFromString ("x...............");
+        const double spb = 48000.0 * 60 / 120 * 4;
+        std::vector<int> cells;
+        for (int bar = 0; bar < 9; ++bar) { rig.render (bar * 4.0, 120.0, (long long) spb); cells.push_back (rig.e->currentCell); }
+        const int want[9] = { 0, 1, 1, 2, 2, 2, 2, 0, 1 };
+        bool ok = true; for (int i = 0; i < 9; ++i) ok = ok && cells[(size_t) i] == want[i];
+        CHECK (ok, "prog cells %d %d %d %d %d %d %d %d %d", cells[0], cells[1], cells[2], cells[3], cells[4], cells[5], cells[6], cells[7], cells[8]);
+    }
+
+    // 18. MIDI: HOLD stabs the held notes on the chord lane; PLAY stabs on each chord played (transport stopped too);
+    //     releasing a chord hands it to step record; audition plays a cell
+    {
+        auto renderMidi = [] (Rig& rig, std::vector<MidiEv> ev, bool playing, double ppq, int samples)
+        {
+            std::vector<float> l ((size_t) samples), r ((size_t) samples);
+            TransportInfo t; t.playing = playing; t.ppq = ppq; t.bpm = 120;
+            rig.e->process (rig.p.data(), t, l.data(), r.data(), samples, ev.data(), (int) ev.size());
+            rig.L.insert (rig.L.end(), l.begin(), l.end());
+        };
+        Rig rig; rig.p[kChordInput] = 1; rig.p[kMuteHiss] = 1;
+        for (int l = 0; l < kNumLanes; ++l) if (l != LChord) rig.pat.steps[(size_t) l] = 0;
+        renderMidi (rig, { { 0, 0x90, 60, 100 }, { 1, 0x90, 63, 100 }, { 2, 0x90, 67, 100 } }, true, 0.0, 256);
+        rig.render (256.0 / 24000.0, 120.0, 48000);
+        CHECK (rig.e->meters.soundingCount == 3 && rig.e->meters.sounding[0] == 60 && rig.e->meters.sounding[2] == 67, "MIDI HOLD sounding %d", rig.e->meters.soundingCount.load());
+
+        Rig pl; pl.p[kChordInput] = 2; pl.p[kMuteHiss] = 1;
+        renderMidi (pl, { { 0, 0x90, 53, 100 }, { 3, 0x90, 56, 100 }, { 5, 0x90, 60, 100 } }, false, 0.0, 4800);
+        CHECK (pl.e->meters.soundingCount == 3 && pl.e->meters.sounding[0] == 53, "MIDI PLAY sounding %d", pl.e->meters.soundingCount.load());
+        CHECK (rms (pl.L, 600, 4800) > 1e-3f, "MIDI PLAY silent");
+        const int before = pl.e->meters.capCount;
+        renderMidi (pl, { { 0, 0x80, 53, 0 }, { 1, 0x90, 56, 0 }, { 2, 0x80, 60, 0 } }, false, 0.0, 256);
+        CHECK (pl.e->meters.capCount == before + 1 && pl.e->meters.capLo.load() == ((1ull << 53) | (1ull << 56) | (1ull << 60)), "capture");
+        // PLAY mode: the chord lane doesn't stab by itself
+        Rig q; q.p[kChordInput] = 2; q.p[kMuteHiss] = 1; q.p[kGrain] = 0;
+        for (int l = 0; l < kNumLanes; ++l) if (l != LChord) q.pat.steps[(size_t) l] = 0;
+        q.render (0.0, 120.0, 48000 * 2);
+        CHECK (rms (q.L, 0, 48000 * 2) < 1e-4f, "PLAY mode lane still stabs");
+
+        Rig au; au.p[kMuteHiss] = 1; au.e->audition = 2;
+        au.render (0.0, 120.0, 9600, false);
+        CHECK (rms (au.L, 200, 9600) > 1e-3f && au.e->meters.sounding[0] % 12 == (5 + 8) % 12, "audition");
+    }
+
     // 14. CPU: 10 s of audio
     {
         Rig rig; rig.p[kRumbleOn] = 1;
