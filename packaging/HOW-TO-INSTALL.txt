@@ -1,0 +1,7 @@
+Dubplay - install on macOS (Apple Silicon)
+
+1. Quit Ableton Live (or your DAW).
+2. Double-click Install.command. If macOS blocks it: right-click > Open > Open.
+3. Reopen Live. Dubplay is under Plug-Ins > dgussmann > Dubplay. Put it on a MIDI track and press play.
+
+Dubplay needs no MIDI clip: it follows Live's transport and tempo.
